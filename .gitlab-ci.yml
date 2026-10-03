@@ -34,18 +34,21 @@ variables:
   _TARGET_CORE: 'none'
   # Use NixOS image with Nix pre-installed
   NIXOS_IMAGE: "nixos/nix:latest"
+  NIX_CONFIG: |
+    experimental-features = nix-command flakes
+    substituters = https://cache.nixos.org https://nix-community.cachix.org
+    trusted-public-keys = cache.nixos.org-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQFGspcDShjY= nix-community.cachix.org-1:mB9FSh9qf2dCimDSUo8Ky7bkq5CX+/rkCWyvRCYg3Fs=
+
+.nix-job:
+  image: $NIXOS_IMAGE
+  before_script:
+    - nix --version
 
 # Custom jobs for Nix flake testing
 validate-flake:
+  extends: .nix-job
   stage: build
   image: $NIXOS_IMAGE
-  before_script:
-    - echo "Setting up Nix environment..."
-    - nix --version
-    - mkdir -p ~/.config/nix
-    - echo "experimental-features = nix-command flakes" >> ~/.config/nix/nix.conf
-    - echo "substituters = https://cache.nixos.org https://nix-community.cachix.org" >> ~/.config/nix/nix.conf
-    - echo "trusted-public-keys = cache.nixos.org-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQFGspcDShjY= nix-community.cachix.org-1:mB9FSh9qf2dCimDSUo8Ky7bkq5CX+/rkCWyvRCYg3Fs=" >> ~/.config/nix/nix.conf
   script:
     - echo "🔍 Validating flake configuration..."
     - nix flake check --no-build
@@ -57,31 +60,15 @@ validate-flake:
         - "template/**/*.nix"
         - "flake.lock"
         - "template/flake.lock"
+        - ".gitlab-ci.yml"
 
 test-demo-functionality:
+  extends: .nix-job
   stage: test
   image: $NIXOS_IMAGE
-  services:
-    - docker:dind
-  variables:
-    DOCKER_DRIVER: overlay2
-    DOCKER_TLS_CERTDIR: ""
-    # Enable TTY for process-compose
-    FF_SCRIPT_SECTIONS: "true"
-    # Reduce resource usage to avoid CI resource constraints
-    PC_DISABLE_TUI: "true"
-  before_script:
-    - echo "Setting up Nix environment..."
-    - nix --version
-    - mkdir -p ~/.config/nix
-    - echo "experimental-features = nix-command flakes" >> ~/.config/nix/nix.conf
-    - echo "substituters = https://cache.nixos.org https://nix-community.cachix.org" >> ~/.config/nix/nix.conf
-    - echo "trusted-public-keys = cache.nixos.org-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQFGspcDShjY= nix-community.cachix.org-1:mB9FSh9qf2dCimDSUo8Ky7bkq5CX+/rkCWyvRCYg3Fs=" >> ~/.config/nix/nix.conf
   script:
     - echo "🧪 Running demo functionality tests..."
-    - nix profile install nixpkgs#process-compose nixpkgs#procps nixpkgs#util-linux
-    - chmod +x tests/test-demo.sh
-    - script -qec "./tests/test-demo.sh" /dev/null
+    - nix develop .#ci --command bash tests/run-service-test.sh tests/test-demo.sh
   artifacts:
     when: always
     paths:
@@ -90,29 +77,12 @@ test-demo-functionality:
   timeout: 30m
 
 test-xdebug-functionality:
+  extends: .nix-job
   stage: test
   image: $NIXOS_IMAGE
-  services:
-    - docker:dind
-  variables:
-    DOCKER_DRIVER: overlay2
-    DOCKER_TLS_CERTDIR: ""
-    # Enable TTY for process-compose
-    FF_SCRIPT_SECTIONS: "true"
-    # Reduce resource usage to avoid CI resource constraints
-    PC_DISABLE_TUI: "true"
-  before_script:
-    - echo "Setting up Nix environment..."
-    - nix --version
-    - mkdir -p ~/.config/nix
-    - echo "experimental-features = nix-command flakes" >> ~/.config/nix/nix.conf
-    - echo "substituters = https://cache.nixos.org https://nix-community.cachix.org" >> ~/.config/nix/nix.conf
-    - echo "trusted-public-keys = cache.nixos.org-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQFGspcDShjY= nix-community.cachix.org-1:mB9FSh9qf2dCimDSUo8Ky7bkq5CX+/rkCWyvRCYg3Fs=" >> ~/.config/nix/nix.conf
   script:
     - echo "🧪 Running XDebug functionality tests..."
-    - nix profile install nixpkgs#process-compose nixpkgs#procps nixpkgs#util-linux
-    - chmod +x tests/test-xdebug.sh
-    - script -qec "./tests/test-xdebug.sh" /dev/null
+    - nix develop .#ci --command bash tests/run-service-test.sh tests/test-xdebug.sh
   artifacts:
     when: always
     paths:
@@ -121,30 +91,30 @@ test-xdebug-functionality:
   timeout: 20m
 
 test-setup-drupal:
+  extends: .nix-job
   stage: test
   image: $NIXOS_IMAGE
-  before_script:
-    - echo "Setting up Nix environment..."
-    - nix --version
   script:
     - echo "🧪 Running setup safety tests..."
-    - bash tests/test-setup-drupal.sh
+    - nix develop .#ci --command bash tests/test-setup-drupal.sh
+    - nix develop .#ci --command bash tests/test-install-failures.sh
   rules:
     - changes:
         - "template/.services/bin/setup-drupal"
         - "template/.services/bin/setup-settings"
         - "template/.services/lib/common.sh"
         - "tests/test-setup-drupal.sh"
+        - "tests/test-install-failures.sh"
+        - "template/.services/bin/drupal-download"
+        - "template/.services/bin/drupal-install"
+        - "template/flake.nix"
+        - ".gitlab-ci.yml"
   timeout: 10m
 
 test-service-guard:
+  extends: .nix-job
   stage: test
   image: $NIXOS_IMAGE
-  before_script:
-    - echo "Setting up Nix environment..."
-    - nix --version
-    - mkdir -p ~/.config/nix
-    - echo "experimental-features = nix-command flakes" >> ~/.config/nix/nix.conf
   script:
     - echo "🧪 Running CLI-only service guard tests..."
     - nix develop --impure --command bash tests/test-service-guard.sh
@@ -152,20 +122,16 @@ test-service-guard:
     - changes:
         - "template/flake.nix"
         - "tests/test-service-guard.sh"
+        - ".gitlab-ci.yml"
   timeout: 10m
 
 test-detached-parsing:
+  extends: .nix-job
   stage: test
   image: $NIXOS_IMAGE
-  before_script:
-    - echo "Setting up Nix environment..."
-    - nix --version
-    - mkdir -p ~/.config/nix
-    - echo "experimental-features = nix-command flakes" >> ~/.config/nix/nix.conf
   script:
     - echo "🧪 Running detached parsing tests..."
-    - chmod +x tests/test-detached-parsing.sh
-    - ./tests/test-detached-parsing.sh
+    - nix develop .#ci --command bash tests/test-detached-parsing.sh
   artifacts:
     when: always
     paths:

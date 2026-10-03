@@ -578,6 +578,14 @@
             meta.description = "Install Drupal from config unless host policy disables services";
           };
 
+          # Minimal, pinned tools for CI; fixture tests do not need the PHP stack.
+          devShells.ci = pkgs.mkShellNoCC {
+            packages = with pkgs; [
+              bash coreutils curl findutils gawk git gnugrep gnused jq
+              procps shadow util-linux
+            ];
+          };
+
           # Dev shell for debugging
           devShells.default = let
             # Prepare local extension packages safely

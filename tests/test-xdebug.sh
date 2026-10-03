@@ -5,6 +5,7 @@ set -euo pipefail
 # This script tests that XDebug is properly configured for debugging
 
 echo "🧪 Testing XDebug functionality..."
+REPO_ROOT=$(pwd)
 
 # Create test-logs directory for CI artifacts
 mkdir -p test-logs
@@ -19,15 +20,15 @@ else
 fi
 export TEST_TIMEOUT=600  # 10 minutes timeout for CI
 
-# Ensure we have a clean git state for template testing
-if [[ -n $(git status --porcelain) ]]; then
-    echo "⚠️  Working directory is dirty, committing changes for testing..."
-    git add . 2>/dev/null || true
-    git commit -m "WIP: Test commit for CI" 2>/dev/null || true
-fi
-
 cleanup() {
     echo "🧹 Cleaning up XDebug test environment..."
+    if [ -d "$REPO_ROOT/xdebug-test-project" ]; then
+        (
+            cd "$REPO_ROOT/xdebug-test-project"
+            nix develop --command bash -c 'pc-stop' || true
+            find data -type f -name '*.log' -exec cp --parents '{}' "$REPO_ROOT/test-logs/" \; 2>/dev/null || true
+        )
+    fi
     # Use killall if pkill is not available (e.g., in CI environments)
     if command -v pkill >/dev/null 2>&1; then
         pkill -f "php-fpm.*xdebug-test" || true
@@ -40,7 +41,7 @@ cleanup() {
     else
         echo "⚠️  Neither pkill nor killall available, skipping process cleanup"
     fi
-    cd .. 2>/dev/null || true
+    cd "$REPO_ROOT"
     # Remove from git staging and filesystem
     git reset xdebug-test-project/ 2>/dev/null || true
     # Use more robust removal to handle database files that might be locked
@@ -114,6 +115,17 @@ if (extension_loaded("xdebug")) {
 ?>
 EOF
 
+# A Composer-style shell proxy verifies that xdrush executes the binary rather
+# than passing the proxy to PHP. No Drupal installation is needed for this test.
+mkdir -p vendor/bin
+cat > vendor/bin/drush <<'EOF'
+#!/usr/bin/env bash
+set -eu
+export COMPOSER_RUNTIME_BIN_DIR="$(dirname "$0")"
+printf 'Drush fixture: %s|%s|%s|%s\n' "$*" "$XDEBUG_MODE" "$XDEBUG_TRIGGER" "$XDEBUG_CONFIG"
+EOF
+chmod +x vendor/bin/drush
+
 # Add the test project to git so Nix can see it (but don't commit)
 cd ..
 git add xdebug-test-project/
@@ -130,11 +142,12 @@ export DISPLAY=""
 export PROJECT_NAME="xdebug-test-project"
 
 timeout $TEST_TIMEOUT bash -c '
+    set -e
     # Start using the new process management tools
     echo "🚀 Starting development environment in detached mode..."
 
     # Enter devShell and start services
-    nix develop --command bash <<EOF
+    nix develop --command bash -e <<EOF
         # Set CI environment variables for headless operation
         export CI=true
         export DISPLAY=""
@@ -289,7 +302,7 @@ EOF
             
             # Test 5: Test xdrush command functionality
             echo "📋 Test 5: Testing xdrush command..."
-            nix develop --command bash <<EOF
+            nix develop --command bash -e <<EOF
                 export CI=true
                 export DISPLAY=""
                 export PROJECT_NAME=xdebug-test-project
@@ -299,17 +312,20 @@ EOF
                 if command -v xdrush >/dev/null 2>&1; then
                     echo "✅ xdrush command available"
                     
-                    # Test xdrush with a simple command (status should work even with minimal Drupal)
+                    # Execute the shell proxy and verify the debugging environment.
                     echo "Testing xdrush status command..."
-                    timeout 10 xdrush status > data/logs/xdrush-test-output.log 2>&1 || true
+                    mkdir -p data/logs
+                    timeout 10 xdrush status > data/logs/xdrush-test-output.log 2>&1
                     if grep -q 'COMPOSER_RUNTIME_BIN_DIR' data/logs/xdrush-test-output.log; then
                         echo "❌ xdrush passed the Composer proxy script to PHP instead of executing it"
                         cat data/logs/xdrush-test-output.log
                         exit 1
-                    elif grep -E "(Drush|PHP|error)" data/logs/xdrush-test-output.log >/dev/null; then
+                    elif grep -Fqx "Drush fixture: status|debug|1|client_host=localhost client_port=9003" data/logs/xdrush-test-output.log; then
                         echo "✅ xdrush command execution working"
                     else
-                        echo "⚠️ xdrush execution test inconclusive (may be expected with minimal setup)"
+                        cat data/logs/xdrush-test-output.log
+                        echo "❌ xdrush did not execute the proxy with the expected debugging environment"
+                        exit 1
                     fi
                     rm -f data/logs/xdrush-test-output.log
                 else

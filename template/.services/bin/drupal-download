@@ -11,16 +11,16 @@
 #   DEMO_STABILITY - Set minimum-stability (dev, alpha, beta, RC, stable)
 #
 
-set -e
+set -eo pipefail
 
 # Determine PHP and composer availability
 if [ -n "$PHP_VERSION" ]; then
-  PHP_BIN="$(which php)"
-  COMPOSER_BIN="$(which composer)"
+  PHP_BIN="$(command -v php)"
+  COMPOSER_BIN="$(command -v composer)"
 else
   # Try to find PHP from nix environment
-  PHP_BIN="$(which php 2>/dev/null || echo '')"
-  COMPOSER_BIN="$(which composer 2>/dev/null || echo '')"
+  PHP_BIN="$(command -v php 2>/dev/null || echo '')"
+  COMPOSER_BIN="$(command -v composer 2>/dev/null || echo '')"
 fi
 
 if [ -z "$PHP_BIN" ] || [ -z "$COMPOSER_BIN" ]; then

@@ -26,7 +26,7 @@ let
   nix-settings =
     pkgs.writeScriptBin "nix-settings" (builtins.readFile ./bin/nix-settings);
   drupal-download = pkgs.writeScriptBin "drupal-download"
-    (builtins.readFile ./bin/drupal-download);
+    (builtins.readFile ./lib/common.sh + builtins.readFile ./bin/drupal-download);
   drupal-recipe =
     pkgs.writeScriptBin "drupal-recipe" (builtins.readFile ./bin/drupal-recipe);
   drupal-install = pkgs.writeScriptBin "drupal-install"

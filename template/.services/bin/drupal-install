@@ -92,8 +92,9 @@ pre_install_setup() {
   # Run nix-settings if available
   if command -v nix-settings >/dev/null 2>&1; then
     echo "Running nix-settings..."
-    PROJECT_NAME=$(grep PROJECT_NAME .env 2>/dev/null | cut -d= -f2 || basename "$(pwd)")
-    nix-settings "$PROJECT_NAME" web "data/${PROJECT_NAME}-db/mysql.sock" || true
+    PROJECT_NAME="${PROJECT_NAME:-$(awk -F= '/^PROJECT_NAME=/ {print $2; exit}' .env 2>/dev/null || true)}"
+    PROJECT_NAME="${PROJECT_NAME:-$(basename "$(pwd)")}"
+    nix-settings "$PROJECT_NAME" web "${DB_SOCKET:-data/${PROJECT_NAME}-db/mysql.sock}" || true
   fi
   
   # Backup settings.php before install
@@ -180,7 +181,8 @@ main() {
   echo "Running: $DRUSH_BIN site:install $RECIPE $DRUSH_OPTS"
   echo "========================================="
   
-  if $DRUSH_BIN site:install "$RECIPE" $DRUSH_OPTS 2>&1 | tee -a data/install.log; then
+  if $DRUSH_BIN site:install "$RECIPE" $DRUSH_OPTS 2>&1 | tee -a data/install.log &&
+     [ "${PIPESTATUS[0]}" -eq 0 ]; then
     echo ""
     echo "✅ Installation successful!"
     

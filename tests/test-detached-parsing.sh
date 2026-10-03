@@ -109,15 +109,14 @@ rm -f temp-demo-test.sh
 
 echo "✅ All --detached flag parsing tests passed!"
 
-# Test 3: Test that DEMO_DETACHED_MODE gets set in actual demo
-echo "📋 Test 3: Testing DEMO_DETACHED_MODE environment variable..."
-# This is a quick test that doesn't actually run process-compose
-OUTPUT=$(timeout 3s nix run .#demo -- --detached 2>&1 || true)
-if echo "$OUTPUT" | grep -q "Starting in detached/no-TUI mode"; then
-    echo "✅ DEMO_DETACHED_MODE environment variable is being set"
-else
-    echo "⚠️  Could not verify DEMO_DETACHED_MODE (this might be expected if process-compose starts quickly)"
+# Test the alias against the real parser without starting background services.
+# Actual detached startup is covered by test-demo.sh.
+echo "📋 Test 3: Testing --no-tui alias..."
+OUTPUT=$(nix run .#demo -- --no-tui --help 2>&1)
+if ! grep -q "Run without TUI" <<<"$OUTPUT"; then
+    echo "❌ --no-tui alias parsing failed"
     echo "Output: $OUTPUT"
+    exit 1
 fi
 
 echo "🎉 Detached flag parsing tests completed!"

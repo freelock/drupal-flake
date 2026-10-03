@@ -5,6 +5,7 @@ set -euo pipefail
 # This script tests that the demo environment starts correctly
 
 echo "🧪 Testing nix run .#demo functionality..."
+REPO_ROOT=$(pwd)
 
 # Create test-logs directory for CI artifacts
 mkdir -p test-logs
@@ -19,15 +20,16 @@ else
 fi
 export TEST_TIMEOUT=600  # 10 minutes timeout for CI
 
-# Ensure we have a clean git state for template testing
-if [[ -n $(git status --porcelain) ]]; then
-    echo "⚠️  Working directory is dirty, committing changes for testing..."
-    git add . 2>/dev/null || true
-    git commit -m "WIP: Test commit for CI" 2>/dev/null || true
-fi
-
 cleanup() {
     echo "🧹 Cleaning up test environment..."
+    if [ -d "$REPO_ROOT/test-project" ]; then
+        (
+            cd "$REPO_ROOT/test-project"
+            nix develop --command bash -c 'pc-stop' || true
+            find data -type f -name '*.log' -exec cp --parents '{}' "$REPO_ROOT/test-logs/" \; 2>/dev/null || true
+        )
+    fi
+    cp "$REPO_ROOT/demo.log" "$REPO_ROOT/test-logs/demo.log" 2>/dev/null || true
     # Use killall if pkill is not available (e.g., in CI environments)
     if command -v pkill >/dev/null 2>&1; then
         pkill -f "php-fpm.*test-project" || true
@@ -40,7 +42,7 @@ cleanup() {
     else
         echo "⚠️  Neither pkill nor killall available, skipping process cleanup"
     fi
-    cd .. 2>/dev/null || true
+    cd "$REPO_ROOT"
     # Remove from git staging and filesystem
     git reset test-project/ 2>/dev/null || true
     rm -rf test-project/ || true
@@ -52,7 +54,7 @@ trap cleanup EXIT
 
 # Test 1: Basic flake evaluation
 echo "📋 Test 1: Checking flake evaluation..."
-if ! nix flake check 2>&1 | grep -q "error:"; then
+if nix flake check --no-build; then
     echo "✅ Flake evaluation passed"
 else
     echo "❌ Flake evaluation failed"
@@ -79,7 +81,7 @@ echo "✅ Template initialization passed"
 
 # Test 3a: Test start-demo command wrapper
 echo "📋 Test 3a: Testing start-demo command wrapper..."
-nix develop --command bash <<EOF
+nix develop --command bash -e <<EOF
     export CI=true
     export DISPLAY=""
     # Set PROJECT_NAME to match what the demo process expects (default: drupal-demo)
@@ -101,7 +103,7 @@ echo "📋 Test 3b: Testing demo environment startup..."
 echo "🔨 Starting demo environment in detached mode (this may take several minutes)..."
 
 # Enter devShell and start demo services  
-nix develop --command bash <<EOF
+nix develop --command bash -e <<EOF
     # Set CI environment variables for headless operation
     export CI=true
     export DISPLAY=""
@@ -166,7 +168,7 @@ for i in {1..30}; do
     # Check status using our improved process management tools
     if [ $((i % 5)) -eq 0 ]; then
         echo "   Debug: Attempt $i/30 - Checking service status..."
-        nix develop --command bash <<EOF
+        nix develop --command bash -e <<EOF
             export CI=true
             export DISPLAY=""
             # Set PROJECT_NAME to match what the demo process expects (default: drupal-demo)
@@ -174,8 +176,8 @@ for i in {1..30}; do
     export PC_SOCKET_PATH="/tmp/process-compose-\${PROJECT_NAME}.sock"
             
             # Use pc-status with its exit codes to distinguish states
-            pc-status
-            STATUS_EXIT=\$?
+            STATUS_EXIT=0
+            pc-status || STATUS_EXIT=\$?
             
             if [ \$STATUS_EXIT -eq 0 ]; then
                 echo "   ✅ Process-compose is fully ready"
@@ -198,17 +200,22 @@ EOF
     fi
     
     # Check if HTTP service is available
-    if curl -s "$TEST_URL" >/dev/null 2>&1; then
+    if curl --fail --silent --max-time 5 "$TEST_URL" >/dev/null 2>&1; then
         echo "✅ Demo environment started successfully at $TEST_URL"
         
         # Test 4: Test workflow commands (pc-status, pc-attach simulation)
         echo "📋 Test 4: Testing workflow commands..."
-        nix develop --command bash <<EOF
+        nix develop --command bash -e <<EOF
             export CI=true
             export DISPLAY=""
             # Set PROJECT_NAME to match what the demo process expects (default: drupal-demo)
     export PROJECT_NAME=drupal-demo
-    export PC_SOCKET_PATH="/tmp/process-compose-\${PROJECT_NAME}.sock"
+            export PC_SOCKET_PATH="/tmp/process-compose-\${PROJECT_NAME}.sock"
+
+            # HTTP alone can succeed with an installer page or a broken site.
+            drush status --fields=bootstrap --format=json > "$REPO_ROOT/test-logs/drupal-status.json"
+            jq -e '.bootstrap == "Successful"' "$REPO_ROOT/test-logs/drupal-status.json" >/dev/null
+            echo "✅ Drupal bootstraps against the demo database"
             
             # Test pc-status command
             echo "Testing pc-status..."
