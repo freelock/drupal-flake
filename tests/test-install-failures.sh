@@ -53,3 +53,31 @@ fi
 grep -Fq 'Installation failed' "$WORK/install.log"
 ! grep -Fq 'Installation successful' "$WORK/install.log"
 echo "PASS: installation helpers propagate Composer and Drush failures"
+
+echo "Test: successful installation removes Drush's appended database override"
+cat > "$WORK/bin/nix-settings" <<EOF
+#!/usr/bin/env bash
+exec bash "$ROOT/template/.services/bin/nix-settings" "\$@"
+EOF
+cat > vendor/bin/drush <<'EOF'
+#!/usr/bin/env bash
+case "$1" in
+  status) exit 0 ;;
+  site:install)
+    cp web/sites/default/settings.php pre-install.php
+    # Drush appends connection settings after the Nix include. These can lose
+    # the Unix socket and must not override the managed connection at runtime.
+    cat >> web/sites/default/settings.php <<'PHP'
+$databases['default']['default'] = ['host' => 'localhost', 'database' => 'drupal'];
+PHP
+    ;;
+  cache:rebuild|uli) exit 0 ;;
+  *) exit 1 ;;
+esac
+EOF
+export PROJECT_NAME=drupal-demo
+bash "$ROOT/template/.services/bin/drupal-install" >"$WORK/success.log" 2>&1
+cmp pre-install.php web/sites/default/settings.php
+test ! -e web/sites/default/settings.php.backup
+grep -Fq 'settings.nix.php' web/sites/default/settings.php
+echo "PASS: successful installation preserves managed settings without database overrides"

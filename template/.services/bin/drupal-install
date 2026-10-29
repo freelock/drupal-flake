@@ -109,25 +109,13 @@ post_install_cleanup() {
   echo "Post-installation cleanup"
   echo "========================================="
   
-  # Check if drush appended database config (comes after our nix-settings include)
-  if grep -n "^\$databases" web/sites/default/settings.php >/dev/null 2>&1; then
-    # Find where the databases array starts
-    DB_LINE=$(grep -n "^\$databases" web/sites/default/settings.php | tail -1 | cut -d: -f1)
-    NIX_LINE=$(grep -n "nix-settings.php" web/sites/default/settings.php | tail -1 | cut -d: -f1)
-    
-    if [ -n "$NIX_LINE" ] && [ -n "$DB_LINE" ] && [ "$NIX_LINE" -lt "$DB_LINE" ]; then
-      echo "Removing duplicate database configuration from settings.php..."
-      # Keep only up to and including the nix-settings include
-      head -n "$NIX_LINE" web/sites/default/settings.php > web/sites/default/settings.php.tmp
-      mv web/sites/default/settings.php.tmp web/sites/default/settings.php
-      echo "✓ Removed duplicate database config"
-    fi
-  fi
-  
-  # Restore from backup if settings.php is now missing content
+  # Drush can append $databases after the Nix include, overriding its Unix
+  # socket connection. Restore the settings saved immediately before install
+  # rather than trying to truncate PHP at an include inside a conditional.
   if [ -f "web/sites/default/settings.php.backup" ]; then
-    if ! grep -q "settings.nix.php" web/sites/default/settings.php 2>/dev/null; then
-      echo "Restoring settings.php with nix-settings include..."
+    if [ -f "web/sites/default/settings.nix.php" ] && \
+       grep -q 'settings.nix.php' web/sites/default/settings.php.backup; then
+      echo "Restoring settings.php with managed Nix database configuration..."
       cp web/sites/default/settings.php.backup web/sites/default/settings.php
     fi
     rm -f web/sites/default/settings.php.backup

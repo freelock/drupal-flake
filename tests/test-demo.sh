@@ -271,9 +271,11 @@ done
 
 echo "❌ Demo environment failed to start within timeout"
 echo "Demo log output:"
-cat demo.log 2>/dev/null || echo "No log file found"
+cat "$REPO_ROOT/demo.log" 2>/dev/null || echo "No log file found"
+tail -80 data/demo-detached.log 2>/dev/null || true
+tail -30 data/drupal-demo-nginx/drupal-demo-error.log 2>/dev/null || true
 # Save logs for CI artifacts
-cp demo.log test-logs/demo-timeout.log 2>/dev/null || true
+cp "$REPO_ROOT/demo.log" "$REPO_ROOT/test-logs/demo-timeout.log" 2>/dev/null || true
 
 # Stop the detached process-compose using our tools
 nix develop --command bash <<EOF 2>/dev/null || true
