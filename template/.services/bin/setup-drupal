@@ -568,8 +568,11 @@ fi
 nix-settings "$SITE_NAME" "$DOCROOT" "" "$PROJECT_ROOT_REL"
 
 if git rev-parse --is-inside-work-tree 2>/dev/null && [ -f .env ]; then
-  git add .env 2>/dev/null || true
-  echo "Added .env to git staging (required for MySQL socket to work)"
+  if git add .env 2>/dev/null; then
+    echo "Added .env to git staging so Nix can read the project configuration."
+  else
+    echo "⚠️  Could not stage .env; Nix will not read it unless it is tracked."
+  fi
 fi
 
 export PROJECT_NAME="$SITE_NAME"
@@ -597,7 +600,8 @@ if [ -n "${DIRENV_DIR:-}" ]; then
 else
   echo "📌 Run 'exit' then 'nix develop' to pick up the new .env values."
 fi
-echo "   Then run 'start-detached' to start the development environment."
+echo "   Then run 'start-detached' and 'pc-status' to start and check the services."
+echo "   For a new site, open http://${DOMAIN}:${PORT} to finish the Drupal installer."
 if [ "$MERCURY_STYLER" = true ]; then
   echo ""
   echo "After installing Drupal with the Standard profile, run from the project root:"

@@ -58,6 +58,16 @@ The demo setup is skipped if the web/index.php file already exists -- it then ju
 
 ### Set up a project from the dev shell
 
+For a fresh directory, use a Git-backed flake before starting services. Otherwise Nix may try to copy the whole directory on reevaluation, including the live MySQL socket under `data/`, which fails with `mysql.sock has an unsupported type`.
+
+```bash
+git init
+printf '\n/.direnv/\n/data/\n' >> .gitignore
+git add .gitignore .envrc flake.nix flake.lock .services
+```
+
+No commit is needed for Nix to see staged files. Keep `data/` and `.direnv/` untracked.
+
 Run `setup-drupal` after entering `nix develop`. It safely chooses between configuring existing Drupal code and creating a new project:
 
 ```bash
@@ -71,6 +81,8 @@ setup-drupal --new --target drupal12 # Latest stable Drupal 12, PHP 8.5
 setup-drupal --new --target mercury-styler # D12 + Canvas + Mercury Styler, PHP 8.5
 setup-drupal --non-interactive       # Accept defaults without prompts
 ```
+
+After setup, exit and re-enter `nix develop` (or run `direnv reload`) so the shell uses the selected PHP version and site settings. Then run `start-detached` and check `pc-status`. `setup-drupal` prepares the files; for a new site, open the printed URL to finish the Drupal installer. The database must be running before attempting any install with Drush.
 
 `--existing` and `--new` are mutually exclusive. Existing mode searches the `DOCROOT` from `.env`, then `web`, then the project root. It refuses to run when Drupal code is absent and never runs Composer or moves project files. Conversely, `--new` refuses to run when Drupal code is already present.
 

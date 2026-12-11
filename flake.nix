@@ -33,15 +33,17 @@
 
           ## Quick Start:
 
-          1. Edit .env to configure your project and add to git.
-          2. Run `direnv allow` (optional).
-          3. Run `nix develop` to get a devShell.
-          4. Run `?` to see all available commands.
-          5. Use `start-detached` to start in background, or `start-demo` for a quick demo.
-          6. Add .direnv, data and other environment-related dirs/files to .gitignore.
+          1. For a new directory, initialize Git and stage the Nix files. Keep runtime files out of Git (see below).
+          2. Run `nix develop` to enter the dev shell, or `direnv allow` to load it automatically.
+          3. Run `setup-drupal` to choose a Drupal package, PHP version and port.
+          4. Reload direnv or exit and re-enter `nix develop` to apply the new settings.
+          5. Run `start-detached`, then open the site URL to finish the Drupal installer.
+          6. Run `?` for all commands, including `start-demo` for a one-shot demo.
 
           ```
-          echo -e ".direnv\n/data" >> .gitignore
+          git init
+          printf '\n/.direnv/\n/data/\n' >> .gitignore
+          git add .gitignore .envrc flake.nix flake.lock .services
           ```
 
           ## Key Commands:
