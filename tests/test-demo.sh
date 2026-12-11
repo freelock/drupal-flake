@@ -199,8 +199,8 @@ for i in {1..30}; do
 EOF
     fi
     
-    # Check if HTTP service is available
-    if curl --fail --silent --max-time 5 "$TEST_URL" >/dev/null 2>&1; then
+    # Check a public route: the Standard front page may require authentication.
+    if curl --fail --silent --max-time 5 "$TEST_URL/user/login" >/dev/null 2>&1; then
         echo "✅ Demo environment started successfully at $TEST_URL"
         
         # Test 4: Test workflow commands (pc-status, pc-attach simulation)

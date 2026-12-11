@@ -476,6 +476,9 @@
                 maxRam = maxRam;
               };
               settings.processes.cms = {
+                # The installer needs the socket and the initial Drupal database.
+                depends_on."${projectName}-db-configure".condition =
+                  "process_completed_successfully";
                 readiness_probe = {
                   # Check if Drupal is installed
                   exec.command = "test -f web/index.php";
