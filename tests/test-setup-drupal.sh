@@ -43,6 +43,15 @@ esac
 EOF
 chmod +x "$BIN/composer"
 
+cat > "$BIN/php" <<'EOF'
+#!/usr/bin/env bash
+set -eu
+[ "${TEST_PHP_FAIL:-0}" != 1 ] || exit 1
+[ "$#" -eq 2 ] && [ "$1" = -r ] || exit 1
+printf '%s' "${TEST_PHP_RANK:-85}"
+EOF
+chmod +x "$BIN/php"
+
 cat > "$BIN/setup-settings" <<EOF
 #!/usr/bin/env bash
 printf '%s\n' "\$*" >> "\$TEST_SETUP_LOG"
@@ -75,7 +84,7 @@ write_env_example() {
 # PROJECT_NAME=drupal-demo
 # DOMAIN=drupal-demo.ddev.site
 # PORT=8088
-# PHP_VERSION=php84
+# PHP_VERSION=php85
 # DOCROOT=web
 # SITE_NAME=drupal-demo
 EXAMPLE_ONLY=kept-on-force
@@ -302,7 +311,7 @@ mkdir -p "$fixture"
   # generated composer.json, so neither command needs it.
   ! grep -Fq -- '--prefer-stable' "$TEST_COMPOSER_LOG"
   assert_contains "$TEST_COMPOSER_LOG" 'install'
-  # Drupal 12 needs PHP 8.5, which the default php84 does not satisfy.
+  # Drupal 12 requires PHP 8.5.
   assert_contains .env 'PHP_VERSION=php85'
 )
 
@@ -335,14 +344,14 @@ mkdir -p "$fixture"
   reset_logs
   printf 'interactive-d11-site\n2\n\n\n' | setup-drupal >run.log 2>&1
   grep -Fq 'Select PHP version' run.log
-  grep -Fq '1) php84 (default)' run.log
-  grep -Fq '2) php85' run.log
+  grep -Fq '1) php85 (default)' run.log
+  grep -Fq '2) php84' run.log
   grep -Fq '3) php83' run.log
   grep -Fq 'create-project drupal/recommended-project:^11 ' "$TEST_COMPOSER_LOG"
-  assert_contains .env 'PHP_VERSION=php84'
+  assert_contains .env 'PHP_VERSION=php85'
 )
 
-echo "Test: the PHP menu is unchanged when no core is implied"
+echo "Test: the PHP menu still allows PHP 8.4 when no core is implied"
 fixture="$TMP/cms-interactive"
 mkdir -p "$fixture"
 (
@@ -351,7 +360,7 @@ mkdir -p "$fixture"
   reset_logs
   printf 'interactive-cms-site\n1\n2\n\n' | setup-drupal >run.log 2>&1
   grep -Fq 'create-project drupal/cms ' "$TEST_COMPOSER_LOG"
-  assert_contains .env 'PHP_VERSION=php85'
+  assert_contains .env 'PHP_VERSION=php84'
 )
 
 echo "Test: --core 11 stays on stable without any stability flag"
@@ -365,8 +374,8 @@ mkdir -p "$fixture"
   grep -Fq 'create-project drupal/recommended-project:^11 ' "$TEST_COMPOSER_LOG"
   ! grep -Fq -- '--stability' "$TEST_COMPOSER_LOG"
   assert_contains "$TEST_COMPOSER_LOG" 'install'
-  # Core 11 only needs PHP 8.3, so the default php84 is already good enough.
-  assert_contains .env 'PHP_VERSION=php84'
+  # Core 11 only needs PHP 8.3; the new default is php85.
+  assert_contains .env 'PHP_VERSION=php85'
 )
 
 echo "Test: --core 12 cannot constrain an independently versioned package"
@@ -504,8 +513,8 @@ for target in cms drupal11 drupal12 mercury-styler; do
     reset_logs
     setup-drupal --new --non-interactive --target "$target" --site-name "$target" >run.log 2>&1
     case "$target" in
-      cms) package=drupal/cms; php=php84 ;;
-      drupal11) package='drupal/recommended-project:^11'; php=php84 ;;
+      cms) package=drupal/cms; php=php85 ;;
+      drupal11) package='drupal/recommended-project:^11'; php=php85 ;;
       *) package='drupal/recommended-project:^12'; php=php85 ;;
     esac
     grep -Fq "create-project $package " "$TEST_COMPOSER_LOG"
@@ -607,7 +616,60 @@ mkdir -p "$fixture"
   setup-drupal --new --non-interactive --package other/project:^13 --site-name other-site >run.log 2>&1
   grep -Fq 'create-project other/project:^13 ' "$TEST_COMPOSER_LOG"
   ! grep -Fq -- '--stability' "$TEST_COMPOSER_LOG"
-  assert_contains .env 'PHP_VERSION=php84'
+  assert_contains .env 'PHP_VERSION=php85'
+)
+
+echo "Test: an older active PHP aborts D12 targets before Composer or project writes"
+for target in drupal12 mercury-styler; do
+  fixture="$TMP/active-php-$target"
+  mkdir -p "$fixture"
+  (
+    cd "$fixture"
+    write_env_example
+    reset_logs
+    if TEST_PHP_RANK=84 setup-drupal --new --non-interactive \
+      --target "$target" --site-name old-shell >run.log 2>&1; then
+      echo "PHP 8.4 runtime was unexpectedly accepted for $target" >&2
+      exit 1
+    fi
+    grep -Fq 'the active CLI is php84' run.log
+    grep -Fq 'env PHP_VERSION=php85 nix develop --impure' run.log
+    [ ! -s "$TEST_COMPOSER_LOG" ]
+    [ ! -f composer.json ]
+    [ ! -f .env ]
+    [ ! -d web ]
+    [ ! -s "$TEST_SETUP_LOG" ]
+    [ ! -s "$TEST_NIX_LOG" ]
+  )
+done
+
+echo "Test: unavailable PHP also aborts before Composer"
+fixture="$TMP/missing-active-php"
+mkdir -p "$fixture"
+(
+  cd "$fixture"
+  reset_logs
+  if TEST_PHP_FAIL=1 setup-drupal --new --non-interactive \
+    --target drupal12 --site-name no-php >run.log 2>&1; then
+    echo "Unavailable PHP was unexpectedly accepted" >&2
+    exit 1
+  fi
+  grep -Fq 'could not detect the active PHP CLI' run.log
+  [ ! -s "$TEST_COMPOSER_LOG" ]
+  [ ! -f .env ]
+)
+
+echo "Test: Drupal 11 still works from an explicitly selected PHP 8.3 shell"
+fixture="$TMP/active-php83"
+mkdir -p "$fixture"
+(
+  cd "$fixture"
+  write_env_example
+  reset_logs
+  TEST_PHP_RANK=83 setup-drupal --new --non-interactive \
+    --target drupal11 --php-version php83 --site-name php83-site >run.log 2>&1
+  grep -Fq 'create-project drupal/recommended-project:^11 ' "$TEST_COMPOSER_LOG"
+  assert_contains .env 'PHP_VERSION=php83'
 )
 
 echo "All setup-drupal fixture tests passed"

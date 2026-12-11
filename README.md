@@ -164,7 +164,7 @@ Ports must be higher than 1024, or else you need some sort of root access to be 
 You can specify the PHP version to use by setting the `PHP_VERSION` environment variable or adding it to your `.env` file:
 
 ```
-PHP_VERSION=php83  # Default
+PHP_VERSION=php85  # Default
 ```
 
 Available PHP versions include:
@@ -175,7 +175,9 @@ Available PHP versions include:
 - php80, php82, php83, php84, php85 (from current nixpkgs/nixos-unstable, subject to upstream availability)
 - php81 (from a pinned nixpkgs commit, rebuilt here as PHP 8.1.34)
 
-If you are targeting current Drupal CMS work, prefer `php83` or newer. Drupal 12 requires PHP 8.5, so use `php85` for it. Use `php81` for older supported projects that still need the 8.1 line, and `php74` only for legacy maintenance.
+PHP 8.5 is the default for new projects, including Drupal CMS and Drupal 11. Drupal 12 requires PHP 8.5. Explicit `PHP_VERSION` values in `.env` or the environment still select an older version when needed. Use `php81` for older supported projects that still need the 8.1 line, and `php74` only for legacy maintenance.
+
+Selecting a PHP version in `setup-drupal` configures the next dev shell; it does not change the currently running interpreter. Setup checks the active PHP CLI before downloading a core-versioned project. If it is too old, exit the shell and run `env PHP_VERSION=php85 nix develop --impure`, then rerun setup. Reload the shell again after setup so services use the new project settings.
 
 ### Local Extensions
 

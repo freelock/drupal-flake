@@ -52,7 +52,7 @@ in {
     };
     phpVersion = lib.mkOption {
       type = lib.types.str;
-      default = "php83";
+      default = "php85";
       description = "PHP version to use (php74, php80, php81, php82, php83, php84, php85)";
     };
     drupalPackage = lib.mkOption {

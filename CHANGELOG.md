@@ -20,6 +20,7 @@
 
 ### Fix
 
+- **setup-drupal**: Check the active PHP CLI before creating a core-versioned project, avoiding partial Drupal 12 setups when the current shell still runs PHP 8.4.
 - **services**: Launch the already-evaluated service package from `start` and `start-detached` instead of rerunning Nix, avoiding source snapshots of live MySQL sockets. ([#3645895](https://www.drupal.org/project/drupal_flake/issues/3645895))
 - **drupal-install**: Restore managed Nix database settings after installation without truncating `settings.php`, with regression coverage.
 - **ci**: Improve GitLab test reliability, propagate download and installer failures, and add installer regression coverage. ([#3538838](https://www.drupal.org/project/drupal_flake/issues/3538838))
@@ -31,6 +32,7 @@
 
 ### Maintenance
 
+- **php**: Default new dev shells, service modules, and setup prompts to PHP 8.5 while preserving explicit PHP version choices.
 - **php**: Refresh flake locks for recent PHP releases and security updates.
 - **nodejs**: Update the development runtime to Node.js 24.
 

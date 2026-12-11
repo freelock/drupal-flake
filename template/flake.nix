@@ -67,7 +67,7 @@
           projectName = getEnvWithDefault "PROJECT_NAME" "drupal-demo";
           domain = getEnvWithDefault "DOMAIN" "${projectName}.ddev.site";
           port = getEnvWithDefault "PORT" "8088";
-          phpVersion = getEnvWithDefault "PHP_VERSION" "php84";
+          phpVersion = getEnvWithDefault "PHP_VERSION" "php85";
           # Get the appropriate package set based on PHP version
           drupalPackage = getEnvWithDefault "DRUPAL_PACKAGE" "drupal/cms";
           phpTimeout = lib.strings.toInt (getEnvWithDefault "PHP_TIMEOUT" "60");

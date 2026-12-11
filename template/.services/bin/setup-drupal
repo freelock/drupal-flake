@@ -32,7 +32,7 @@ Options:
   --core VERSION         Target Drupal core major (11, 12) or a full constraint
                          (^11.2, 12.0.0-beta1). Implies the core-versioned
                          project template and the PHP version that core needs.
-  --php-version VERSION  PHP package name (default: php84)
+  --php-version VERSION  PHP package name (default: php85)
   --site-name NAME       Project/site name (default: current directory name)
   --port PORT            HTTP port (default: generated from site name)
   --non-interactive      Use defaults instead of prompting
@@ -43,7 +43,7 @@ Drupal core:
   --core only applies to --new. A bare major becomes a "^MAJOR" constraint, so
   new point releases are picked up automatically. Drupal core majors at or
   above 13 have no stable release yet; setup-drupal lets Composer install
-  pre-releases for them and requires the PHP version those majors need.
+  pre-releases for them. Choose a suitable PHP version for future majors.
   Drupal 12 is stable and requires PHP 8.5. Mercury Styler prepares dependencies;
   enable it and generate your theme after installing Drupal (commands printed).
 
@@ -401,7 +401,7 @@ if [ -z "$PHP_VERSION" ]; then
 fi
 if [ -z "$PHP_VERSION" ]; then
   PHP_CHOICES=()
-  for candidate in php84 php85 php83; do
+  for candidate in php85 php84 php83; do
     if [ -z "$REQUIRED_PHP" ] || [ "$(php_rank "$candidate")" -ge "$(php_rank "$REQUIRED_PHP")" ]; then
       PHP_CHOICES+=("$candidate")
     fi
@@ -469,6 +469,20 @@ esac
 # obvious solver message.
 if [ -n "$REQUIRED_PHP" ] && [ "$(php_rank "$PHP_VERSION")" -lt "$(php_rank "$REQUIRED_PHP")" ]; then
   fail "Drupal core $TARGET_CONSTRAINT requires PHP $REQUIRED_PHP or newer, but PHP $PHP_VERSION was requested"
+fi
+
+# Selecting a PHP package writes configuration for the next shell; it does not
+# replace the interpreter in the shell running this script. Check before Composer
+# creates a partial project, not just when a later dependency solve fails.
+if [ "$MODE" = "new" ] && [ -n "$REQUIRED_PHP" ]; then
+  ACTIVE_PHP_RANK=$(php -r 'echo PHP_MAJOR_VERSION * 10 + PHP_MINOR_VERSION;' 2>/dev/null) ||
+    fail "could not detect the active PHP CLI; enter nix develop before running setup-drupal"
+  case "$ACTIVE_PHP_RANK" in
+    ''|*[!0-9]*) fail "could not detect the active PHP CLI version" ;;
+  esac
+  if [ "$ACTIVE_PHP_RANK" -lt "$(php_rank "$REQUIRED_PHP")" ]; then
+    fail "Drupal core $TARGET_CONSTRAINT requires $REQUIRED_PHP or newer, but the active CLI is php$ACTIVE_PHP_RANK. Selecting $PHP_VERSION does not change the current shell. Exit this shell, run 'env PHP_VERSION=$PHP_VERSION nix develop --impure', then rerun setup-drupal. No project files have been created."
+  fi
 fi
 
 if ! echo "$PORT" | grep -qE '^[0-9]+$' || [ "$PORT" -lt 1 ] || [ "$PORT" -gt 65535 ]; then
