@@ -964,6 +964,7 @@
               curl
             ]) ++ localPackages;
             DRUSH_OPTIONS_URI = "http://${domain}:${port}";
+            DRUPAL_URI = "http://${domain}:${port}";
 
             shellHook = ''
               export DRUPAL_FLAKE_SERVICES_DISABLED="''${DRUPAL_FLAKE_SERVICES_DISABLED:-${servicesDisabledValue}}"
@@ -1017,6 +1018,7 @@
               # On NixOS this is required; on other Linux it's a fallback if no system browser found
               ++ lib.optionals pkgs.stdenv.isLinux [ pkgs.playwright-driver.browsers ];
             DRUSH_OPTIONS_URI = "http://${domain}:${port}";
+            DRUPAL_URI = "http://${domain}:${port}";
             PUPPETEER_SKIP_CHROMIUM_DOWNLOAD = "1";
             # Prevent Playwright from downloading its own browser copies
             PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD = "1";
