@@ -22,7 +22,7 @@ shift
 for arg in "$@"; do
   case "$cmd:$arg" in
     create-project:--no-interaction|create-project:--stability=*) ;;
-    install:--no-interaction) ;;
+    install:--no-interaction|require:--no-interaction) ;;
     *:--*) echo "The \"${arg%%=*}\" option does not exist for $cmd." >&2; exit 1 ;;
   esac
 done
@@ -35,6 +35,9 @@ case "$1" in
     printf '{"name":"fixture/generated"}\n' > "$3/composer.json"
     ;;
   install) ;;
+  require)
+    [ "${TEST_COMPOSER_REQUIRE_FAIL:-0}" != 1 ] || exit 1
+    ;;
   *) echo "Unexpected Composer command: $*" >&2; exit 1 ;;
 esac
 EOF
@@ -284,7 +287,7 @@ mkdir -p "$fixture"
 echo "Test: --help documents --core"
 setup-drupal --help | grep -Fq -- '--core VERSION'
 
-echo "Test: --core 12 targets the pre-release line with alpha stability and PHP 8.5"
+echo "Test: --core 12 targets the stable line with PHP 8.5"
 fixture="$TMP/core-12"
 mkdir -p "$fixture"
 (
@@ -292,11 +295,9 @@ mkdir -p "$fixture"
   write_env_example
   reset_logs
   setup-drupal --new --non-interactive --core 12 --site-name d12-site --port 9460
-  grep -Fq 'create-project drupal/recommended-project:^12@alpha' "$TEST_COMPOSER_LOG"
-  # "alpha" admits tagged pre-releases but excludes dev branches, which sort
-  # above the tagged release and would be installed instead.
-  grep -Fq -- '--stability=alpha' "$TEST_COMPOSER_LOG"
-  ! grep -Fq -- '--stability=dev' "$TEST_COMPOSER_LOG"
+  grep -Fq 'create-project drupal/recommended-project:^12 ' "$TEST_COMPOSER_LOG"
+  ! grep -Fq -- '--stability' "$TEST_COMPOSER_LOG"
+  ! grep -Fq '@alpha' "$TEST_COMPOSER_LOG"
   # create-project rejects --prefer-stable; Composer records it in the
   # generated composer.json, so neither command needs it.
   ! grep -Fq -- '--prefer-stable' "$TEST_COMPOSER_LOG"
@@ -315,9 +316,9 @@ mkdir -p "$fixture"
   # site name, package choice 4, default port. There is no PHP prompt because
   # Drupal 12 only supports PHP 8.5.
   printf 'interactive-core-site\n4\n\n' | setup-drupal >run.log 2>&1
-  grep -Fq 'drupal/recommended-project:^12 (Drupal core NEXT' run.log
-  grep -Fq 'create-project drupal/recommended-project:^12@alpha' "$TEST_COMPOSER_LOG"
-  grep -Fq -- '--stability=alpha' "$TEST_COMPOSER_LOG"
+  grep -Fq 'drupal/recommended-project:^12 (Drupal 12 - stable' run.log
+  grep -Fq 'create-project drupal/recommended-project:^12 ' "$TEST_COMPOSER_LOG"
+  ! grep -Fq -- '--stability' "$TEST_COMPOSER_LOG"
   ! grep -Fq 'Select PHP version' run.log
   grep -Fq 'Using php85' run.log
   assert_contains .env 'PHP_VERSION=php85'
@@ -368,7 +369,7 @@ mkdir -p "$fixture"
   assert_contains .env 'PHP_VERSION=php84'
 )
 
-echo "Test: a non-core-versioned package cannot target a core without a stable release"
+echo "Test: --core 12 cannot constrain an independently versioned package"
 fixture="$TMP/core-12-cms"
 mkdir -p "$fixture"
 (
@@ -384,18 +385,20 @@ mkdir -p "$fixture"
   [ ! -s "$TEST_COMPOSER_LOG" ]
 )
 
-echo "Test: --core 11 accepts an independently versioned package with a note"
+echo "Test: --core 11 also refuses an independently versioned package"
 fixture="$TMP/core-11-cms"
 mkdir -p "$fixture"
 (
   cd "$fixture"
   write_env_example
   reset_logs
-  setup-drupal --new --non-interactive --core 11 \
-    --package drupal/cms --site-name cms11-site --port 9462 2>note.log
-  grep -Fq 'does not constrain' note.log
-  grep -Fq 'create-project drupal/cms ' "$TEST_COMPOSER_LOG"
-  ! grep -Fq -- '--stability' "$TEST_COMPOSER_LOG"
+  if setup-drupal --new --non-interactive --core 11 \
+    --package drupal/cms --site-name cms11-site --port 9462 >output.log 2>&1; then
+    echo "--core 11 was unexpectedly accepted for drupal/cms" >&2
+    exit 1
+  fi
+  grep -Fq 'versioned independently of Drupal core' output.log
+  [ ! -s "$TEST_COMPOSER_LOG" ]
 )
 
 echo "Test: --core refuses to run against an existing project"
@@ -431,7 +434,7 @@ mkdir -p "$fixture"
   [ ! -s "$TEST_COMPOSER_LOG" ]
 )
 
-echo "Test: a pre-release constraint in .env enables pre-release stability on its own"
+echo "Test: a stable D12 constraint in .env does not enable pre-release stability"
 fixture="$TMP/env-pre-release"
 mkdir -p "$fixture"
 cat > "$fixture/.env" <<'EOF'
@@ -443,8 +446,8 @@ EOF
   write_env_example
   reset_logs
   setup-drupal --new --non-interactive --site-name env-core-site --port 9463
-  grep -Fq 'create-project drupal/recommended-project:^12@alpha' "$TEST_COMPOSER_LOG"
-  grep -Fq -- '--stability=alpha' "$TEST_COMPOSER_LOG"
+  grep -Fq 'create-project drupal/recommended-project:^12 ' "$TEST_COMPOSER_LOG"
+  ! grep -Fq -- '--stability' "$TEST_COMPOSER_LOG"
   assert_contains .env 'PHP_VERSION=php85'
 )
 
@@ -475,6 +478,136 @@ mkdir -p "$fixture"
     --site-name pinned-stable-site --port 9465
   grep -Fq 'create-project drupal/recommended-project:11.2.5 ' "$TEST_COMPOSER_LOG"
   ! grep -Fq -- '--stability' "$TEST_COMPOSER_LOG"
+)
+
+echo "Test: no target still defaults to stable Drupal CMS"
+fixture="$TMP/default-target"
+mkdir -p "$fixture"
+(
+  cd "$fixture"
+  write_env_example
+  reset_logs
+  setup-drupal --new --non-interactive --site-name default-site >run.log 2>&1
+  grep -Fq 'create-project drupal/cms ' "$TEST_COMPOSER_LOG"
+  ! grep -Fq -- '--stability' "$TEST_COMPOSER_LOG"
+  ! grep -Fq 'require drupal/' "$TEST_COMPOSER_LOG"
+)
+
+echo "Test: named targets select their package and PHP without reading a package from .env"
+for target in cms drupal11 drupal12 mercury-styler; do
+  fixture="$TMP/target-$target"
+  mkdir -p "$fixture"
+  (
+    cd "$fixture"
+    write_env_example
+    printf 'DRUPAL_PACKAGE=unrelated/project\n' > .env
+    reset_logs
+    setup-drupal --new --non-interactive --target "$target" --site-name "$target" >run.log 2>&1
+    case "$target" in
+      cms) package=drupal/cms; php=php84 ;;
+      drupal11) package='drupal/recommended-project:^11'; php=php84 ;;
+      *) package='drupal/recommended-project:^12'; php=php85 ;;
+    esac
+    grep -Fq "create-project $package " "$TEST_COMPOSER_LOG"
+    assert_contains .env "PHP_VERSION=$php"
+    ! grep -Fq -- '--stability' "$TEST_COMPOSER_LOG"
+    if [ "$target" = mercury-styler ]; then
+      assert_contains "$TEST_COMPOSER_LOG" 'require drupal/canvas:^1.14 drupal/mercury:^1.0.6 drupal/mercury_styler:^1.0 --no-interaction'
+      grep -Fq 'vendor/bin/dr ex:install mercury_styler -y' run.log
+      grep -Fq 'vendor/bin/dr mercury-styler:generate tangram my_theme' run.log
+      grep -Fq 'vendor/bin/dr mercury-styler:install my_theme' run.log
+    else
+      ! grep -Fq 'require drupal/' "$TEST_COMPOSER_LOG"
+    fi
+  )
+done
+
+echo "Test: the Mercury Styler target is selectable interactively"
+fixture="$TMP/mercury-interactive"
+mkdir -p "$fixture"
+(
+  cd "$fixture"
+  write_env_example
+  reset_logs
+  printf 'mercury-site\n5\n\n' | setup-drupal >run.log 2>&1
+  grep -Fq 'create-project drupal/recommended-project:^12 ' "$TEST_COMPOSER_LOG"
+  grep -Fq 'require drupal/canvas:^1.14' "$TEST_COMPOSER_LOG"
+  assert_contains .env 'PHP_VERSION=php85'
+)
+
+echo "Test: Mercury dependency failure aborts setup rather than claiming success"
+fixture="$TMP/mercury-failure"
+mkdir -p "$fixture"
+(
+  cd "$fixture"
+  write_env_example
+  reset_logs
+  if TEST_COMPOSER_REQUIRE_FAIL=1 setup-drupal --new --non-interactive \
+    --target mercury-styler --site-name mercury-failure >run.log 2>&1; then
+    echo "Mercury dependency failure was ignored" >&2
+    exit 1
+  fi
+  grep -Fq 'could not install Mercury Styler dependencies' run.log
+  ! grep -Fq 'Setup complete!' run.log
+)
+
+echo "Test: invalid targets and conflicting selectors fail before Composer"
+fixture="$TMP/target-invalid"
+mkdir -p "$fixture"
+(
+  cd "$fixture"
+  reset_logs
+  for args in '--target unknown' '--target cms --core 12' \
+    '--target drupal12 --package drupal/cms' '--target cms drupal/cms' \
+    '--target cms --target drupal12' '--target'; do
+    # Intentional word splitting for these fixed test arguments.
+    if setup-drupal --new --non-interactive $args >run.log 2>&1; then
+      echo "Unexpectedly accepted $args" >&2
+      exit 1
+    fi
+    [ ! -s "$TEST_COMPOSER_LOG" ]
+    [ ! -f .env ]
+  done
+)
+
+echo "Test: named targets cannot modify existing Drupal projects"
+fixture="$TMP/target-existing"
+mkdir -p "$fixture/web/core"
+printf '<?php\n' > "$fixture/web/index.php"
+(
+  cd "$fixture"
+  reset_logs
+  if setup-drupal --non-interactive --target mercury-styler >run.log 2>&1; then
+    echo "A target was unexpectedly accepted for existing Drupal" >&2
+    exit 1
+  fi
+  grep -Fq -- '--target only applies when creating a new project' run.log
+  [ ! -s "$TEST_COMPOSER_LOG" ]
+)
+
+echo "Test: Drupal 13 still enables tagged pre-releases"
+fixture="$TMP/core-next"
+mkdir -p "$fixture"
+(
+  cd "$fixture"
+  write_env_example
+  reset_logs
+  setup-drupal --new --non-interactive --core 13 --site-name next-site >run.log 2>&1
+  grep -Fq 'create-project drupal/recommended-project:^13@alpha ' "$TEST_COMPOSER_LOG"
+  grep -Fq -- '--stability=alpha' "$TEST_COMPOSER_LOG"
+)
+
+echo "Test: unrelated package version numbers do not imply Drupal core or stability"
+fixture="$TMP/non-core-version"
+mkdir -p "$fixture"
+(
+  cd "$fixture"
+  write_env_example
+  reset_logs
+  setup-drupal --new --non-interactive --package other/project:^13 --site-name other-site >run.log 2>&1
+  grep -Fq 'create-project other/project:^13 ' "$TEST_COMPOSER_LOG"
+  ! grep -Fq -- '--stability' "$TEST_COMPOSER_LOG"
+  assert_contains .env 'PHP_VERSION=php84'
 )
 
 echo "All setup-drupal fixture tests passed"

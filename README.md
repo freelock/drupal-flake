@@ -65,7 +65,10 @@ setup-drupal                         # Auto-detect existing code; otherwise crea
 setup-drupal --existing             # Require existing Drupal code
 setup-drupal --new --package drupal/recommended-project
 setup-drupal --new --php-version php85 --site-name example --port 9080
-setup-drupal --new --core 12         # Target the Drupal 12 pre-release line
+setup-drupal --new --target cms      # Latest stable Drupal CMS (default, currently D11)
+setup-drupal --new --target drupal11 # Latest stable Drupal 11
+setup-drupal --new --target drupal12 # Latest stable Drupal 12, PHP 8.5
+setup-drupal --new --target mercury-styler # D12 + Canvas + Mercury Styler, PHP 8.5
 setup-drupal --non-interactive       # Accept defaults without prompts
 ```
 
@@ -81,28 +84,47 @@ Run `setup-drupal --help` for all options. `setup-settings` also accepts `--docr
 
 ### Targeting a Drupal core version
 
+The interactive menu offers Drupal CMS (the default), Drupal 11, Drupal 12, Commerce Kickstart, and Drupal 12 with Mercury Styler, plus a custom package option. For scripted use, `--target cms|drupal11|drupal12|mercury-styler` selects a starting point without a package prompt. Named targets override `DRUPAL_PACKAGE` from `.env`, cannot be combined with `--package`, a positional package, or `--core`, and only apply to new projects. Existing `.env` PHP values are still preserved and checked for compatibility.
+
 Pass `--core` to pick a Drupal core instead of a package. It accepts a bare major or a full Composer constraint:
 
 ```bash
 setup-drupal --new --core 11         # drupal/recommended-project:^11
-setup-drupal --new --core 12         # drupal/recommended-project:^12 (pre-release)
+setup-drupal --new --core 12         # drupal/recommended-project:^12 (stable, PHP 8.5)
 setup-drupal --new --core '^11.2'
-setup-drupal --new --core 12.0.0-beta1
+setup-drupal --new --core 12.0.0
 ```
 
-A bare major becomes a `^MAJOR` constraint, so new point releases are picked up automatically without editing anything. The same applies to the interactive package menu, which offers the pre-release core as a choice.
+A bare major becomes a `^MAJOR` constraint, so new point releases are picked up automatically without editing anything. Drupal 11 and Drupal 12 both use stable releases, without prerelease stability flags.
 
-`--core` only applies to `--new`, and only to the project templates that are versioned in lockstep with core — `drupal/recommended-project`, `drupal/core-recommended`, and `drupal-composer/drupal-project`. Packages like `drupal/cms` and the Commerce Kickstart project are versioned independently of core, so they cannot be pinned to a core major.
+`--core` only applies to `--new`, and only to the project templates that are versioned in lockstep with core — `drupal/recommended-project`, `drupal/core-recommended`, and `drupal-composer/drupal-project`. Packages like `drupal/cms` and the Commerce Kickstart project are versioned independently of core, so combining them with `--core` is rejected. Drupal CMS is not yet compatible with Drupal 12; keep the default CMS target for the latest stable CMS on Drupal 11.
+
+#### Drupal 12 with Mercury Styler
+
+`--target mercury-styler` creates a stable Drupal 12 project and adds `drupal/canvas:^1.14`, `drupal/mercury:^1.0.6`, and `drupal/mercury_styler:^1.0`. It selects PHP 8.5, just like the plain Drupal 12 target. It does not start services or install a database.
+
+Reload the dev shell, run `start-detached`, and finish Drupal's installer using the **Standard** profile. Then run these commands from the project root:
+
+```bash
+vendor/bin/dr ex:install mercury_styler -y
+vendor/bin/dr mercury-styler:list
+vendor/bin/dr mercury-styler:generate tangram my_theme --name="My Site"
+vendor/bin/dr mercury-styler:install my_theme
+```
+
+Choose any listed style instead of `tangram`, or preview the styles at **Appearance**. The install command makes the generated theme the default and imports its sample page. Mercury itself need not be enabled. The generated theme is yours to maintain; Mercury Styler does not update it.
+
+See [Mercury Styler](https://www.drupal.org/project/mercury_styler) and [Gábor's Drupal 12 overview](https://www.hojtsy.hu/blog/2026-dec-11/drupal-12-plainest-drupal-release-ever-and-most-exciting-one). Canvas AI, OAuth/Workbench, and some other integrations are not yet Drupal 12 compatible; this target only adds the base Canvas/Styler stack.
 
 #### Pre-release cores
 
-Core majors without a stable release cannot be installed by a plain `composer create-project`, because Composer refuses pre-release versions by default. When the target major has no stable release, `setup-drupal`:
+Core majors without a stable release cannot be installed by a plain `composer create-project`, because Composer refuses pre-release versions by default. For future majors (currently 13+) or explicitly requested prerelease core versions, `setup-drupal`:
 
 - appends the inline `@alpha` stability flag to the package, so the value stored in `DRUPAL_PACKAGE` keeps working anywhere else it is used
-- passes `--stability=alpha` to `composer create-project`. `alpha` is the lowest level above `dev`, which matters: `dev` would also admit development branches such as `12.0.x-dev`, and those carry a higher version than the tagged release, so they would win the solve instead of it
+- passes `--stability=alpha` to `composer create-project`. `alpha` is the lowest level above `dev`, which matters: `dev` would also admit development branches such as `13.0.x-dev`, and those carry a higher version than the tagged release, so they would win the solve instead of it
 - restricts the PHP choice to versions that core supports. The interactive flow asks for the package first, then offers only compatible PHP versions; Drupal 12 needs PHP 8.5, so it is selected without a prompt. A `--php-version` or `.env` value that is too old is refused rather than letting Composer fail with an opaque solver message
 
-Composer records `minimum-stability` and `prefer-stable` in the `composer.json` it generates, so the follow-up `composer install` needs no extra flags and dependencies that do have stable releases stay on them. As beta and stable are released, the same `^12` constraint picks them up with no change to the command.
+Composer records `minimum-stability` and `prefer-stable` in the `composer.json` it generates, so the follow-up `composer install` needs no extra flags and dependencies that do have stable releases stay on them. As beta and stable are released, the same major constraint picks them up with no change to the command. The PHP requirement for future majors is not yet known; select a suitable version explicitly and let Composer validate it.
 
 Set `DEMO_STABILITY=alpha` if you point `nix run .#demo` or `start-demo` at a pre-release package; those paths do not infer stability from the package name.
 

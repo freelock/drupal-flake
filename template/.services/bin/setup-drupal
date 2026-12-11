@@ -25,6 +25,9 @@ If no mode is supplied, existing Drupal code is detected in DOCROOT, web, or
 this directory. Existing code selects --existing; otherwise --new is used.
 
 Options:
+  --target TARGET        Starting point: cms (default), drupal11, drupal12,
+                         or mercury-styler (Drupal 12 + Canvas + Mercury Styler)
+                         Cannot be combined with --package or --core.
   --package PACKAGE      Composer project package (default: drupal/cms)
   --core VERSION         Target Drupal core major (11, 12) or a full constraint
                          (^11.2, 12.0.0-beta1). Implies the core-versioned
@@ -39,8 +42,10 @@ Options:
 Drupal core:
   --core only applies to --new. A bare major becomes a "^MAJOR" constraint, so
   new point releases are picked up automatically. Drupal core majors at or
-  above 12 have no stable release yet; setup-drupal lets Composer install
+  above 13 have no stable release yet; setup-drupal lets Composer install
   pre-releases for them and requires the PHP version those majors need.
+  Drupal 12 is stable and requires PHP 8.5. Mercury Styler prepares dependencies;
+  enable it and generate your theme after installing Drupal (commands printed).
 
 Safety:
   --existing refuses to run unless Drupal code is present and never invokes
@@ -62,6 +67,8 @@ require_value() {
 MODE=""
 DRUPAL_PACKAGE=""
 CORE_VERSION=""
+TARGET=""
+MERCURY_STYLER=false
 PHP_VERSION=""
 SITE_NAME=""
 PORT=""
@@ -93,6 +100,12 @@ while [ $# -gt 0 ]; do
     --core)
       require_value "$1" "${2:-}"
       CORE_VERSION="$2"
+      shift 2
+      ;;
+    --target)
+      require_value "$1" "${2:-}"
+      [ -z "$TARGET" ] || fail "--target may only be specified once"
+      TARGET="$2"
       shift 2
       ;;
     --php-version)
@@ -148,10 +161,26 @@ DRUPAL_PACKAGE="${DRUPAL_PACKAGE:-${POSITIONAL[0]:-}}"
 PHP_VERSION="${PHP_VERSION:-${POSITIONAL[1]:-}}"
 SITE_NAME="${SITE_NAME:-${POSITIONAL[2]:-}}"
 
+if [ -n "$TARGET" ]; then
+  [ "$PACKAGE_EXPLICIT" = false ] && [ -z "$CORE_VERSION" ] ||
+    fail "--target cannot be combined with --package, a positional package, or --core"
+  case "$TARGET" in
+    cms) DRUPAL_PACKAGE="drupal/cms" ;;
+    drupal11) CORE_VERSION=11; DRUPAL_PACKAGE="drupal/recommended-project" ;;
+    drupal12) CORE_VERSION=12; DRUPAL_PACKAGE="drupal/recommended-project" ;;
+    mercury-styler)
+      CORE_VERSION=12
+      DRUPAL_PACKAGE="drupal/recommended-project"
+      MERCURY_STYLER=true
+      ;;
+    *) fail "unknown target '$TARGET'; choose cms, drupal11, drupal12, or mercury-styler" ;;
+  esac
+fi
+
 # The first Drupal core major without a stable release. Majors at or above this
 # exist only as pre-releases, so Composer needs a pre-release stability level to
 # install them. Bump this when the next major opens.
-FIRST_PRERELEASE_CORE=12
+FIRST_PRERELEASE_CORE=13
 
 # The stability level requested from Composer for a pre-release core. "alpha" is
 # the lowest level above "dev": it admits tagged pre-releases on the target line
@@ -190,8 +219,8 @@ core_major() {
   printf '%s' "$1" | sed 's/^[\^~>=<v]*//; s/[^0-9].*$//'
 }
 
-# core_is_prerelease: True when the targeted core has no stable release, so
-# Composer must be allowed to install pre-release versions.
+# core_is_prerelease: True for an explicit pre-release constraint or a core
+# major without a stable release.
 core_is_prerelease() {
   local constraint="$1"
   case "$constraint" in
@@ -268,6 +297,9 @@ fi
 if [ "$MODE" = "new" ] && [ -n "$DETECTED_DOCROOT" ]; then
   fail "--new requested, but Drupal code already exists in '$DETECTED_DOCROOT'"
 fi
+if [ -n "$TARGET" ] && [ "$MODE" != "new" ]; then
+  fail "--target only applies when creating a new project; drop --target or pass --new"
+fi
 if [ -n "$CORE_VERSION" ] && [ "$MODE" != "new" ]; then
   fail "--core only applies when creating a new project; drop --core or pass --new"
 fi
@@ -307,10 +339,8 @@ if [ "$MODE" = "new" ] && [ -n "$DRUPAL_PACKAGE" ] && [ -n "$CORE_VERSION" ]; th
       *:*) ;; # the caller already pinned a version, so keep theirs
       *) DRUPAL_PACKAGE="$DRUPAL_PACKAGE:$CORE_CONSTRAINT" ;;
     esac
-  elif core_is_prerelease "$CORE_CONSTRAINT"; then
-    fail "'$DRUPAL_PACKAGE' is versioned independently of Drupal core, so it cannot target core $CORE_VERSION, which has no stable release. Use drupal/recommended-project, or drop --core."
   else
-    echo "Note: --core $CORE_VERSION does not constrain '$DRUPAL_PACKAGE'; that package is versioned independently of Drupal core." >&2
+    fail "'$DRUPAL_PACKAGE' is versioned independently of Drupal core, so --core cannot constrain it. Use drupal/recommended-project, or drop --core."
   fi
 fi
 
@@ -318,10 +348,11 @@ if [ "$MODE" = "new" ] && [ -z "$DRUPAL_PACKAGE" ]; then
   if [ "$NON_INTERACTIVE" = false ]; then
     echo "Select a starting package:"
     echo "  1) drupal/cms (Drupal CMS - stable)"
-    echo "  2) drupal/recommended-project:^11 (Drupal core - stable)"
+    echo "  2) drupal/recommended-project:^11 (Drupal 11 - stable)"
     echo "  3) centarro/commerce-kickstart-project (Commerce Kickstart - stable)"
-    echo "  4) drupal/recommended-project:^12 (Drupal core NEXT - pre-release, needs PHP 8.5)"
-    echo "  5) Other (enter custom package name)"
+    echo "  4) drupal/recommended-project:^12 (Drupal 12 - stable, needs PHP 8.5)"
+    echo "  5) Drupal 12 + Canvas + Mercury Styler (stable, needs PHP 8.5)"
+    echo "  6) Other (enter custom package name)"
     read -r -p "Choice [1]: " choice
     case "${choice:-1}" in
       1|"") DRUPAL_PACKAGE="drupal/cms" ;;
@@ -329,6 +360,10 @@ if [ "$MODE" = "new" ] && [ -z "$DRUPAL_PACKAGE" ]; then
       3) DRUPAL_PACKAGE="centarro/commerce-kickstart-project" ;;
       4) DRUPAL_PACKAGE="drupal/recommended-project:^12" ;;
       5)
+        DRUPAL_PACKAGE="drupal/recommended-project:^12"
+        MERCURY_STYLER=true
+        ;;
+      6)
         read -r -p "Enter composer package name: " DRUPAL_PACKAGE
         DRUPAL_PACKAGE="${DRUPAL_PACKAGE:-drupal/cms}"
         ;;
@@ -346,7 +381,7 @@ fi
 case "$DRUPAL_PACKAGE" in
   *:*) TARGET_CONSTRAINT="${DRUPAL_PACKAGE#*:}" ;;
 esac
-if [ -n "$TARGET_CONSTRAINT" ] && core_is_prerelease "$TARGET_CONSTRAINT"; then
+if is_core_versioned_package "$DRUPAL_PACKAGE" && [ -n "$TARGET_CONSTRAINT" ] && core_is_prerelease "$TARGET_CONSTRAINT"; then
   CORE_STABILITY="$PRERELEASE_STABILITY"
   case "$DRUPAL_PACKAGE" in
     *@*) ;;
@@ -357,7 +392,10 @@ fi
 # PHP is chosen after the package because the core decides which versions are
 # usable. Only versions the core supports are offered, and when just one
 # qualifies (Drupal 12 needs PHP 8.5) it is selected without a prompt.
-REQUIRED_PHP=$(core_required_php "$TARGET_CONSTRAINT")
+REQUIRED_PHP=""
+if is_core_versioned_package "$DRUPAL_PACKAGE"; then
+  REQUIRED_PHP=$(core_required_php "$TARGET_CONSTRAINT")
+fi
 if [ -z "$PHP_VERSION" ]; then
   PHP_VERSION=$(env_file_value PHP_VERSION || true)
 fi
@@ -443,7 +481,7 @@ echo "Setting up Drupal project"
 echo "  Mode:        $MODE"
 [ "$MODE" = "new" ] && echo "  Package:     $DRUPAL_PACKAGE"
 [ -n "$TARGET_CONSTRAINT" ] && echo "  Core:        $TARGET_CONSTRAINT"
-[ -n "$CORE_STABILITY" ] && echo "  Stability:   $CORE_STABILITY (core has no stable release)"
+[ -n "$CORE_STABILITY" ] && echo "  Stability:   $CORE_STABILITY (pre-release core allowed)"
 echo "  PHP:         $PHP_VERSION"
 echo "  Site name:   $SITE_NAME"
 echo "  Docroot:     $DOCROOT"
@@ -489,6 +527,13 @@ if [ "$MODE" = "new" ]; then
   echo ""
   echo "Running composer install..."
   composer install 2>&1 || echo "composer install completed with warnings"
+  if [ "$MERCURY_STYLER" = true ]; then
+    echo ""
+    echo "Adding Canvas, Mercury, and Mercury Styler..."
+    composer require 'drupal/canvas:^1.14' 'drupal/mercury:^1.0.6' \
+      'drupal/mercury_styler:^1.0' --no-interaction ||
+      fail "could not install Mercury Styler dependencies"
+  fi
 else
   write_env_from_example "$SITE_NAME" "$PHP_VERSION" "$PORT" "$DOCROOT" "$FORCE_ENV"
 fi
@@ -544,7 +589,7 @@ echo "Docroot:       $DOCROOT"
 echo "Port:          $PORT"
 echo "URL:           http://${DOMAIN}:${PORT}"
 echo ""
-[ -n "$CORE_STABILITY" ] && echo "⚠️  This project targets a Drupal core that has no stable release yet."
+[ -n "$CORE_STABILITY" ] && echo "⚠️  This project allows pre-release Drupal core versions."
 echo ""
 
 if [ -n "${DIRENV_DIR:-}" ]; then
@@ -553,3 +598,13 @@ else
   echo "📌 Run 'exit' then 'nix develop' to pick up the new .env values."
 fi
 echo "   Then run 'start-detached' to start the development environment."
+if [ "$MERCURY_STYLER" = true ]; then
+  echo ""
+  echo "After installing Drupal with the Standard profile, run from the project root:"
+  echo "   vendor/bin/dr ex:install mercury_styler -y"
+  echo "   vendor/bin/dr mercury-styler:list"
+  echo "   vendor/bin/dr mercury-styler:generate tangram my_theme --name=\"My Site\""
+  echo "   vendor/bin/dr mercury-styler:install my_theme"
+  echo "Choose any listed style instead of tangram, or explore them at /admin/appearance."
+  echo "The generated theme is yours to maintain; Mercury Styler does not update it."
+fi
