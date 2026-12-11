@@ -685,7 +685,7 @@
                     exit 1
                     ;;
                 esac
-                nix run
+                exec ${self'.packages.start-guarded}/bin/start-guarded "$@"
               '')
               (pkgs.writeScriptBin "start-detached" ''
                 #!${pkgs.bash}/bin/bash
@@ -711,7 +711,9 @@
                 fi
                 export PC_DISABLE_TUI=1
 
-                setsid nix run . </dev/null >./data/process-compose.log 2>&1 &
+                # Use the same evaluated configuration as the dev shell (and
+                # its socket and URL), without snapshotting runtime files again.
+                setsid ${self'.packages.start-guarded}/bin/start-guarded </dev/null >./data/process-compose.log 2>&1 &
                 COMPOSE_PID=$!
                 sleep 5
 
@@ -720,7 +722,7 @@
                   echo "✅ Development environment started in background (PID: $COMPOSE_PID)"
                   echo "   Use 'pc-stop' to stop the services"
                   echo "   View process logs: tail -f ./data/process-compose.log"
-                  echo "   Check status: pgrep -f ${projectName}"
+                  echo "   Check status: pc-status"
                   echo "   Site URL: http://${domain}:${port}"
                   echo "   Process logs: ./data/process-compose.log"
                   echo "   Nginx logs: ./data/${projectName}-nginx/"
