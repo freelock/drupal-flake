@@ -84,6 +84,8 @@ setup-drupal --non-interactive       # Accept defaults without prompts
 
 After setup, exit and re-enter `nix develop` (or run `direnv reload`) so the shell uses the selected PHP version and site settings. Then run `start-detached` and check `pc-status`. `setup-drupal` prepares the files; for a new site, open the printed URL to finish the Drupal installer. The database must be running before attempting any install with Drush.
 
+For a Drupal 12 site using the flake's MariaDB server, wait for the database to be ready before opening the browser installer. The generated `settings.nix.php` supplies the Unix-socket connection once the socket exists. Drupal 12.0's `vendor/bin/dr install` is a SQLite quick installer and cannot install into this MariaDB setup.
+
 `--existing` and `--new` are mutually exclusive. Existing mode searches the `DOCROOT` from `.env`, then `web`, then the project root. It refuses to run when Drupal code is absent and never runs Composer or moves project files. Conversely, `--new` refuses to run when Drupal code is already present.
 
 By default, both modes preserve an existing `.env` and append only missing drupal-flake settings. Use `--force-env` only when you intentionally want to replace `.env` from `.env.example`. The original positional interface remains available:
@@ -115,7 +117,7 @@ A bare major becomes a `^MAJOR` constraint, so new point releases are picked up 
 
 `--target mercury-styler` creates a stable Drupal 12 project and adds `drupal/canvas:^1.14`, `drupal/mercury:^1.0.6`, and `drupal/mercury_styler:^1.0`. It selects PHP 8.5, just like the plain Drupal 12 target. It does not start services or install a database.
 
-Reload the dev shell, run `start-detached`, and finish Drupal's installer using the **Standard** profile. Then run these commands from the project root:
+Reload the dev shell, run `start-detached`, and finish the install in your browser. Drupal 12's browser installer defaults to **Standard** and may skip the profile picker. If the installation finishes but the first page fails to load, try `vendor/bin/dr cr` from the project root. Then run:
 
 ```bash
 vendor/bin/dr ex:install mercury_styler -y

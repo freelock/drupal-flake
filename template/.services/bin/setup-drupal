@@ -616,9 +616,14 @@ else
 fi
 echo "   Then run 'start-detached' and 'pc-status' to start and check the services."
 echo "   For a new site, open http://${DOMAIN}:${PORT} to finish the Drupal installer."
+if [ "$MODE" = "new" ] && is_core_versioned_package "$DRUPAL_PACKAGE" &&
+   [ "$(core_major "$TARGET_CONSTRAINT")" = 12 ]; then
+  echo "   Wait for MariaDB to be ready before opening the installer."
+  echo "   Use the browser installer for MariaDB: 'vendor/bin/dr install' only installs with SQLite."
+fi
 if [ "$MERCURY_STYLER" = true ]; then
   echo ""
-  echo "After installing Drupal with the Standard profile, run from the project root:"
+  echo "After installing Drupal (the browser installer defaults to Standard), run from the project root:"
   echo "   vendor/bin/dr ex:install mercury_styler -y"
   echo "   vendor/bin/dr mercury-styler:list"
   echo "   vendor/bin/dr mercury-styler:generate tangram my_theme --name=\"My Site\""

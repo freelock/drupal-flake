@@ -522,6 +522,7 @@ for target in cms drupal11 drupal12 mercury-styler; do
     ! grep -Fq -- '--stability' "$TEST_COMPOSER_LOG"
     if [ "$target" = mercury-styler ]; then
       assert_contains "$TEST_COMPOSER_LOG" 'require drupal/canvas:^1.14 drupal/mercury:^1.0.6 drupal/mercury_styler:^1.0 --no-interaction'
+      grep -Fq "Use the browser installer for MariaDB: 'vendor/bin/dr install' only installs with SQLite." run.log
       grep -Fq 'vendor/bin/dr ex:install mercury_styler -y' run.log
       grep -Fq 'vendor/bin/dr mercury-styler:generate tangram my_theme' run.log
       grep -Fq 'vendor/bin/dr mercury-styler:install my_theme' run.log
